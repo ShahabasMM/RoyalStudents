@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_theme.dart';
@@ -16,6 +17,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _obscurePassword = true;
   bool _loading = false;
+  bool _sendingResetLink = false;
 
   @override
   void dispose() {
@@ -36,8 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _loading = true);
 
     try {
-      final response =
-          await Supabase.instance.client.auth.signInWithPassword(
+      final response = await Supabase.instance.client.auth.signInWithPassword(
         email: email,
         password: password,
       );
@@ -72,15 +73,23 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
+    setState(() => _sendingResetLink = true);
     try {
       await Supabase.instance.client.auth.resetPasswordForEmail(
         email,
+        // Supabase must allow this deployed PWA origin in Auth URL
+        // Configuration. On native builds, use the configured Site URL.
+        redirectTo: kIsWeb
+            ? (kReleaseMode
+                ? 'https://student.royalcollege.net/?passwordRecovery=1'
+                : '${Uri.base.origin}/?passwordRecovery=1')
+            : null,
       );
 
       if (!mounted) return;
 
       _showMessage(
-        'Password reset link has been sent to your email.',
+        'If an account exists for this email, a password reset link has been sent.',
       );
     } on AuthException catch (e) {
       if (!mounted) return;
@@ -88,6 +97,8 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (_) {
       if (!mounted) return;
       _showMessage('Unable to send reset link.');
+    } finally {
+      if (mounted) setState(() => _sendingResetLink = false);
     }
   }
 
@@ -306,8 +317,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         suffix: IconButton(
                           onPressed: () {
                             setState(() {
-                              _obscurePassword =
-                                  !_obscurePassword;
+                              _obscurePassword = !_obscurePassword;
                             });
                           },
                           icon: Icon(
@@ -325,16 +335,26 @@ class _LoginScreenState extends State<LoginScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed:
-                            _loading ? null : _forgotPassword,
-                        child: const Text(
-                          'Forgot password?',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: AppTheme.navy,
-                          ),
-                        ),
+                        onPressed: _loading || _sendingResetLink
+                            ? null
+                            : _forgotPassword,
+                        child: _sendingResetLink
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppTheme.navy,
+                                ),
+                              )
+                            : const Text(
+                                'Forgot password?',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                  color: AppTheme.navy,
+                                ),
+                              ),
                       ),
                     ),
 
@@ -348,24 +368,22 @@ class _LoginScreenState extends State<LoginScreen> {
                       width: double.infinity,
                       height: 54,
                       child: ElevatedButton(
-                        onPressed: _loading ? null : _login,
+                        onPressed:
+                            _loading || _sendingResetLink ? null : _login,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.navy,
                           foregroundColor: Colors.white,
                           elevation: 4,
-                          shadowColor:
-                              const Color(0x40000000),
+                          shadowColor: const Color(0x40000000),
                           shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
                         child: _loading
                             ? const SizedBox(
                                 width: 22,
                                 height: 22,
-                                child:
-                                    CircularProgressIndicator(
+                                child: CircularProgressIndicator(
                                   strokeWidth: 2.3,
                                   color: Colors.white,
                                 ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -20,7 +22,9 @@ import 'screens/fee_stats_screen.dart';
 import 'theme/app_theme.dart';
 import 'screens/profile_screen.dart';
 import 'screens/splash_screen.dart';
+import 'screens/reset_password_screen.dart';
 import 'services/app_navigation.dart';
+import 'services/password_recovery_intent.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,8 +58,53 @@ final supabase = Supabase.instance.client;
 // ROYAL COLLEGE APP
 // ============================================================
 
-class RoyalCollegeApp extends StatelessWidget {
+class RoyalCollegeApp extends StatefulWidget {
   const RoyalCollegeApp({super.key});
+
+  @override
+  State<RoyalCollegeApp> createState() => _RoyalCollegeAppState();
+}
+
+class _RoyalCollegeAppState extends State<RoyalCollegeApp> {
+  StreamSubscription<AuthState>? _authSubscription;
+  bool _passwordRecovery = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _passwordRecovery = takePasswordRecoveryIntent();
+    _authSubscription = supabase.auth.onAuthStateChange.listen((state) {
+      if (state.event == AuthChangeEvent.passwordRecovery) {
+        _openPasswordRecovery();
+      }
+    });
+  }
+
+  void _openPasswordRecovery() {
+    if (_passwordRecovery) return;
+    _passwordRecovery = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
+        '/reset-password',
+        (route) => false,
+      );
+    });
+  }
+
+  void _continueAfterRecovery() {
+    _passwordRecovery = false;
+    appNavigatorKey.currentState?.pushNamedAndRemoveUntil(
+      '/home',
+      (route) => false,
+    );
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -80,7 +129,11 @@ class RoyalCollegeApp extends StatelessWidget {
       // AUTH INITIAL ROUTE
       // ========================================================
 
-      home: const SplashScreen(),
+      home: _passwordRecovery
+          ? ResetPasswordScreen(
+              onContinue: _continueAfterRecovery,
+            )
+          : const SplashScreen(),
 
       // ========================================================
       // ROUTES
@@ -88,6 +141,9 @@ class RoyalCollegeApp extends StatelessWidget {
 
       routes: {
         '/login': (_) => const LoginScreen(),
+        '/reset-password': (_) => ResetPasswordScreen(
+              onContinue: _continueAfterRecovery,
+            ),
         '/register': (_) => const RegisterScreen(),
         '/home': (_) => const HomeScreen(),
         '/attendance': (_) => const AttendanceScreen(),

@@ -45,6 +45,22 @@
   -->
   <script src="push_bridge.js"></script>
   <script>
+    // Supabase Flutter consumes and removes auth callback parameters during
+    // initialization. Preserve a one-tab marker so the app can still open the
+    // password reset form when that event arrives before Flutter widgets mount.
+    (function () {
+      try {
+        const query = new URLSearchParams(window.location.search);
+        const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+        const isRecovery = query.get('passwordRecovery') === '1' ||
+          [query, fragment].some((params) => params.get('type') === 'recovery');
+        if (isRecovery) {
+          window.sessionStorage.setItem('royal_students_password_recovery_pending', 'true');
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/royal-push-sw.js', { scope: '/royal-push-scope/' })
         .then(reg => console.log('Push SW registered', reg.scope))
