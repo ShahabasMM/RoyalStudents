@@ -675,7 +675,7 @@ class StudentDataService {
   // CURRENT STUDENT FEE PAYMENTS
   // ============================================================
 
-  static Future<List<Map<String, dynamic>>> feePaymentsForSemester(
+  static Future<List<Map<String, dynamic>>> feePaymentsThroughSemester(
     StudentProfile student,
   ) async {
     if (student.id.trim().isEmpty || student.semester < 1) {
@@ -688,7 +688,9 @@ class StudentDataService {
           'id, receipt_no, payment_date, fee_semester, fee_type, amount, payment_type, remark',
         )
         .eq('student_id', student.id)
-        .eq('fee_semester', student.semester)
+        .gte('fee_semester', 1)
+        .lte('fee_semester', student.semester)
+        .order('fee_semester')
         .order('payment_date', ascending: false)
         .order('created_at', ascending: false);
 

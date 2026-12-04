@@ -20,6 +20,7 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
   List<Map<String, dynamic>> payments = [];
   bool loading = true;
   bool examTab = false;
+  int _selectedSemester = 1;
   String error = '';
   RealtimeChannel? channel;
 
@@ -37,10 +38,20 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
       });
     }
     try {
-      final profile = student ?? await StudentDataService.currentStudent();
-      final rows = await StudentDataService.feePaymentsForSemester(profile);
+      final profile = await StudentDataService.currentStudent();
+      final rows = await StudentDataService.feePaymentsThroughSemester(profile);
       if (!mounted) return;
       setState(() {
+        final previousSemester = student?.semester.clamp(1, 8).toInt();
+        final currentSemester = profile.semester.clamp(1, 8).toInt();
+        if (previousSemester == null ||
+            (_selectedSemester == previousSemester &&
+                previousSemester != currentSemester)) {
+          _selectedSemester = currentSemester;
+        } else {
+          _selectedSemester =
+              _selectedSemester.clamp(1, currentSemester).toInt();
+        }
         student = profile;
         payments = rows;
         loading = false;
@@ -59,6 +70,17 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
               ),
               callback: (_) => _refresh(),
             )
+            .onPostgresChanges(
+              event: PostgresChangeEvent.update,
+              schema: 'public',
+              table: 'students',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'id',
+                value: profile.id,
+              ),
+              callback: (_) => _load(),
+            )
             .subscribe();
       }
     } catch (e) {
@@ -74,7 +96,7 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
     final profile = student;
     if (profile == null) return;
     try {
-      final rows = await StudentDataService.feePaymentsForSemester(profile);
+      final rows = await StudentDataService.feePaymentsThroughSemester(profile);
       if (mounted) setState(() => payments = rows);
     } catch (_) {}
   }
@@ -115,20 +137,92 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
   double _sum(List<Map<String, dynamic>> list) =>
       list.fold(0, (sum, row) => sum + _number(row['amount']));
 
-  double? _courseTotal() {
+  int get _currentSemester => (student?.semester ?? 1).clamp(1, 8).toInt();
+
+  double? _courseTotalForSemester(int semester) {
     final profile = student;
-    if (profile == null || profile.semester < 1) return null;
+    if (profile == null || semester < 1 || semester > 8) return null;
     final values = profile.feeStructure['total'];
-    final index = profile.semester - 1;
     dynamic value;
-    if (values is List && index < values.length) {
-      value = values[index];
+    if (values is List && semester - 1 < values.length) {
+      value = values[semester - 1];
     } else if (values is Map) {
-      value = values[profile.semester.toString()];
+      value = values[semester.toString()] ?? values[semester];
     }
     return value == null || value.toString().trim().isEmpty
         ? null
         : _number(value);
+  }
+
+  Widget _semesterSummary(
+    int semester,
+    bool course,
+    List<Map<String, dynamic>> semesterRows,
+  ) {
+    final paid = _sum(semesterRows);
+    final total = course ? _courseTotalForSemester(semester) : null;
+    final balance =
+        total == null ? null : (total - paid).clamp(0, double.infinity);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Semester $semester',
+                  style: const TextStyle(
+                    color: navy,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Text(
+                '${semesterRows.length} ${semesterRows.length == 1 ? 'payment' : 'payments'}',
+                style: const TextStyle(
+                  color: AppTheme.muted,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (course)
+            Row(
+              children: [
+                _stat('SEM FEE', total == null ? '—' : _money(total), navy),
+                const SizedBox(width: 8),
+                _stat('PAID', _money(paid), AppTheme.green),
+                const SizedBox(width: 8),
+                _stat(
+                  'BALANCE',
+                  balance == null ? '—' : _money(balance.toDouble()),
+                  AppTheme.red,
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                _stat('EXAM FEE PAID', _money(paid), AppTheme.green),
+                const SizedBox(width: 8),
+                _stat('PAYMENTS', semesterRows.length.toString(), navy),
+              ],
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _stat(String label, String value, Color color) => Expanded(
@@ -165,109 +259,6 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
           ),
         ),
       );
-
-  Widget _summary(bool course, double paid, double? total) {
-    final balance =
-        total == null ? null : (total - paid).clamp(0, double.infinity);
-    final progress = total == null || total <= 0
-        ? 0.0
-        : (paid / total).clamp(0, 1).toDouble();
-    final semester = student?.semester ?? 1;
-    return Container(
-      padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x0B082B6F), blurRadius: 18, offset: Offset(0, 7))
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 43,
-                height: 43,
-                decoration: BoxDecoration(
-                  color: course ? AppTheme.softPurple : const Color(0xFFFFF2E6),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(
-                    course ? Icons.school_rounded : Icons.assignment_rounded,
-                    color: course ? AppTheme.purple : const Color(0xFFB66A10),
-                    size: 21),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                  child: Text(
-                (course ? 'Course Fee' : 'Exam Fee') +
-                    ' · Semester ' +
-                    semester.toString(),
-                style: const TextStyle(
-                    color: navy, fontSize: 14, fontWeight: FontWeight.w800),
-              )),
-            ],
-          ),
-          const SizedBox(height: 17),
-          if (course)
-            Row(children: [
-              _stat('SEMESTER FEE', total == null ? '—' : _money(total), navy),
-              const SizedBox(width: 8),
-              _stat('PAID', _money(paid), AppTheme.green),
-              const SizedBox(width: 8),
-              _stat(
-                  'BALANCE',
-                  balance == null ? '—' : _money(balance.toDouble()),
-                  AppTheme.red),
-            ])
-          else
-            Row(children: [
-              _stat('EXAM FEE PAID', _money(paid), AppTheme.green),
-              const SizedBox(width: 9),
-              _stat('PAYMENTS', _examPayments.length.toString(), navy),
-            ]),
-          const SizedBox(height: 14),
-          if (course && total != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 7,
-                backgroundColor: const Color(0xFFECEFF5),
-                valueColor: const AlwaysStoppedAnimation(AppTheme.green),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              total <= 0
-                  ? 'Course fee is fully waived'
-                  : (progress * 100).round().toString() +
-                      '% paid this semester',
-              style: const TextStyle(
-                  color: AppTheme.muted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600),
-            ),
-          ] else if (course)
-            const Text('Semester fee has not been configured in ERP.',
-                style: TextStyle(
-                    color: AppTheme.muted,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600))
-          else
-            const Text('Exam payments recorded by ERP for this semester.',
-                style: TextStyle(
-                    color: AppTheme.muted,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600)),
-        ],
-      ),
-    );
-  }
 
   Widget _payment(Map<String, dynamic> row) {
     final dateValue = _field(row, 'payment_date');
@@ -335,6 +326,109 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
     );
   }
 
+  Widget _semesterSection(
+      int semester, bool course, List<Map<String, dynamic>> rows) {
+    final semesterRows =
+        rows.where((row) => _number(row['fee_semester']) == semester).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _semesterSummary(semester, course, semesterRows),
+        if (semesterRows.isEmpty)
+          _empty(course
+              ? 'No course fee payments are recorded for Semester $semester.'
+              : 'No exam fee payments are recorded for Semester $semester.')
+        else
+          ...semesterRows.map(_payment),
+        const SizedBox(height: 9),
+      ],
+    );
+  }
+
+  Widget _semesterNavigator() {
+    final canGoBack = _selectedSemester > 1;
+    final canGoForward = _selectedSemester < _currentSemester;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          _semesterArrow(
+            icon: Icons.arrow_back_ios_new_rounded,
+            enabled: canGoBack,
+            onPressed: () => setState(() => _selectedSemester--),
+          ),
+          Expanded(
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: Container(
+                  key: ValueKey(_selectedSemester),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 17, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: AppTheme.softPurple,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Text(
+                    'Semester $_selectedSemester',
+                    style: const TextStyle(
+                      color: navy,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Text(
+            '$_selectedSemester / $_currentSemester',
+            style: const TextStyle(
+              color: AppTheme.muted,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: 8),
+          _semesterArrow(
+            icon: Icons.arrow_forward_ios_rounded,
+            enabled: canGoForward,
+            onPressed: () => setState(() => _selectedSemester++),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _semesterArrow({
+    required IconData icon,
+    required bool enabled,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      onPressed: enabled ? onPressed : null,
+      icon: Icon(icon, size: 16),
+      color: navy,
+      disabledColor: AppTheme.muted.withValues(alpha: .35),
+      tooltip: icon == Icons.arrow_back_ios_new_rounded
+          ? 'Previous semester'
+          : 'Next semester',
+      constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(
+        backgroundColor: enabled ? AppTheme.softPurple : Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+      ),
+    );
+  }
+
   Widget _empty(String message) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 20),
         decoration: BoxDecoration(
@@ -359,8 +453,6 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
   Widget build(BuildContext context) {
     final course = !examTab;
     final rows = course ? _coursePayments : _examPayments;
-    final paid = _sum(rows);
-    final total = _courseTotal();
     final profile = student;
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -411,9 +503,7 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
                     Text(
                       profile == null
                           ? 'Course and exam payments'
-                          : profile.course +
-                              ' · Semester ' +
-                              profile.semester.toString(),
+                          : '${profile.course} · Fees through Semester $_currentSemester',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -473,35 +563,8 @@ class _FeeStatsScreenState extends State<FeeStatsScreen> {
                   padding: EdgeInsets.all(36),
                   child: Center(child: CircularProgressIndicator(color: navy)))
             else ...[
-              _summary(course, paid, course ? total : null),
-              const SizedBox(height: 22),
-              Row(children: [
-                const Expanded(
-                    child: Text('Payment History',
-                        style: TextStyle(
-                            color: navy,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900))),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                  decoration: BoxDecoration(
-                      color: AppTheme.softPurple,
-                      borderRadius: BorderRadius.circular(9)),
-                  child: Text(rows.length.toString(),
-                      style: const TextStyle(
-                          color: AppTheme.purple,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900)),
-                ),
-              ]),
-              const SizedBox(height: 11),
-              if (rows.isEmpty)
-                _empty(course
-                    ? 'No course fee payments are recorded for this semester.'
-                    : 'No exam fee payments are recorded for this semester.')
-              else
-                ...rows.map(_payment),
+              _semesterNavigator(),
+              _semesterSection(_selectedSemester, course, rows),
             ],
           ],
         ),

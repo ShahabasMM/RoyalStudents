@@ -1,1 +1,0 @@
-bool takePasswordRecoveryIntent() => false;
