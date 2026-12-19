@@ -11,6 +11,7 @@ import 'screens/doubts_screen.dart';
 import 'screens/announcements_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/syllabus_screen.dart';
+import 'screens/question_bank_screen.dart';
 import 'screens/leave_apply_screen.dart';
 import 'screens/online_class_screen.dart';
 import 'screens/internal_marks_screen.dart';
@@ -98,6 +99,7 @@ class RoyalCollegeApp extends StatelessWidget {
         '/announcements': (_) => const AnnouncementsScreen(),
         '/library': (_) => const LibraryScreen(),
         '/syllabus': (_) => const SyllabusScreen(),
+        '/question-bank': (_) => const QuestionBankScreen(),
         '/leave': (_) => const LeaveApplyScreen(),
         '/online-class': (_) => const OnlineClassScreen(),
         '/internal-marks': (_) => const InternalMarksScreen(),
