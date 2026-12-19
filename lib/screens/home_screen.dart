@@ -736,15 +736,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     onTap: () => _open(context, '/addon-courses'),
                   ),
                   _dashboardCard(
-                    title: 'Question Bank',
-                    subtitle: 'Model papers for your semester',
-                    icon: Icons.folder_copy_rounded,
-                    iconColor: const Color(0xFF4B4038),
-                    backgroundColor: const Color(0xFF4B4038),
-                    borderColor: const Color(0xFF362D27),
-                    onTap: () => _open(context, '/question-bank'),
-                  ),
-                  _dashboardCard(
                     title: 'Fee Stats',
                     subtitle: 'Course & exam fee status',
                     icon: Icons.receipt_long_rounded,
